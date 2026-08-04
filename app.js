@@ -1,6 +1,7 @@
 /* ═══════════════════════════════════════════════
    AlfaPet — kedi eşleştirme kayıt uygulaması
-   Veriler cihazda (localStorage) saklanır.
+   Kayıtlar ortak veritabanında (Supabase) tutulur;
+   çevrimdışıyken önbellekten okunur, yazmalar kuyruğa alınır.
    ═══════════════════════════════════════════════ */
 (function () {
   'use strict';
@@ -8,38 +9,14 @@
   var GESTATION_DAYS = 65;          // eşleşme + 65 gün = tahmini doğum
   var SOON_DAYS      = 10;          // "doğumu yakın" uyarı eşiği
 
-  var K_USERS   = 'alfapet_users_v1';
-  var K_SESSION = 'alfapet_session_v1';
-  var K_RECS    = 'alfapet_records_v1';
-
   var USERS = [
-    { id: 'mert',  name: 'Mert'  },
-    { id: 'firat', name: 'Fırat' },
-    { id: 'ata',   name: 'Ata'   }
+    { id: 'mert',  name: 'Mert',  email: 'mert@alfapet.app'  },
+    { id: 'firat', name: 'Fırat', email: 'firat@alfapet.app' },
+    { id: 'ata',   name: 'Ata',   email: 'ata@alfapet.app'   }
   ];
 
   var $  = function (s) { return document.querySelector(s); };
   var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
-
-  /* ─────────── Depolama ─────────── */
-  function read(key, fallback) {
-    try {
-      var raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : fallback;
-    } catch (e) { return fallback; }
-  }
-  function write(key, val) {
-    try {
-      localStorage.setItem(key, JSON.stringify(val));
-      return true;
-    } catch (e) {
-      toast('Kayıt edilemedi — depolama dolu olabilir');
-      return false;
-    }
-  }
-
-  var records = read(K_RECS, []);
-  function saveRecords() { return write(K_RECS, records); }
 
   /* ─────────── Tarih yardımcıları ─────────── */
   function isoOf(d) {
@@ -86,8 +63,12 @@
     var b = parts.length > 1 ? parts[parts.length - 1][0] : '';
     return (a + b).toLocaleUpperCase('tr-TR');
   }
-  function uid() {
-    return 'r_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  function uuid() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+      var r = Math.random() * 16 | 0;
+      return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+    });
   }
   function telHref(phone) { return 'tel:' + String(phone).replace(/[^\d+]/g, ''); }
 
@@ -100,45 +81,48 @@
     void el.offsetWidth;
     el.style.animation = '';
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.hidden = true; }, 2400);
+    toastTimer = setTimeout(function () { el.hidden = true; }, 2800);
   }
-
-  /* ─────────── Şifre özeti ─────────── */
-  function hash(text) {
-    var salted = 'alfapet::' + text;
-    if (window.crypto && window.crypto.subtle && window.isSecureContext) {
-      return crypto.subtle.digest('SHA-256', new TextEncoder().encode(salted)).then(function (buf) {
-        return Array.prototype.map.call(new Uint8Array(buf), function (b) {
-          return b.toString(16).padStart(2, '0');
-        }).join('');
-      });
-    }
-    // Güvenli bağlam yoksa (ör. düz http) basit yedek özet
-    var h = 5381;
-    for (var i = 0; i < salted.length; i++) { h = ((h << 5) + h + salted.charCodeAt(i)) | 0; }
-    return Promise.resolve('fb' + (h >>> 0).toString(16));
+  function friendlyError(err) {
+    var m = (err && err.message) || '';
+    if (/Invalid login credentials/i.test(m)) return 'Şifre hatalı.';
+    if (/already registered|User already/i.test(m)) return 'Bu kullanıcı zaten kayıtlı — şifrenizi girin.';
+    if (/Password should be at least/i.test(m)) return 'Şifre en az 6 karakter olmalı.';
+    if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'İnternet bağlantısı yok.';
+    return m || 'Bilinmeyen hata.';
   }
 
   /* ═══════════════════════════════════════════
      GİRİŞ
      ═══════════════════════════════════════════ */
   var selectedUser = null;
-
-  function userStore() { return read(K_USERS, {}); }
+  var registered = null;          // sunucudan gelen kayıtlı kullanıcı anahtarları
 
   function renderUserGrid() {
-    var store = userStore();
     $('#user-grid').innerHTML = USERS.map(function (u) {
-      var set = !!store[u.id];
+      var known = registered ? registered.indexOf(u.id) !== -1 : null;
+      var state = known === null ? 'Bağlantı bekleniyor…'
+                : known ? 'Şifreli giriş'
+                : 'İlk giriş — şifre belirleyin';
       return '<button class="user-btn" data-user="' + u.id + '">' +
                '<span class="user-avatar">' + esc(u.name[0]) + '</span>' +
                '<span class="user-meta">' +
                  '<span class="user-name">' + esc(u.name) + '</span>' +
-                 '<span class="user-state">' + (set ? 'Şifreli giriş' : 'İlk giriş — şifre belirleyin') + '</span>' +
+                 '<span class="user-state">' + esc(state) + '</span>' +
                '</span>' +
                '<span class="chev">›</span>' +
              '</button>';
     }).join('');
+  }
+
+  function loadRegistered() {
+    return Data.registeredKeys().then(function (keys) {
+      registered = keys;
+      renderUserGrid();
+    }).catch(function () {
+      registered = registered || [];
+      renderUserGrid();
+    });
   }
 
   function showUserStep() {
@@ -149,18 +133,23 @@
     $('#pass-input2').value = '';
     $('#pass-error').hidden = true;
     renderUserGrid();
+    loadRegistered();
+  }
+
+  function isFirstLogin(userId) {
+    return !registered || registered.indexOf(userId) === -1;
   }
 
   function showPassStep(userId) {
     selectedUser = USERS.filter(function (u) { return u.id === userId; })[0];
     if (!selectedUser) return;
-    var isNew = !userStore()[userId];
+    var isNew = isFirstLogin(userId);
 
     $('#step-user').hidden = true;
     $('#step-pass').hidden = false;
     $('#pass-title').textContent = selectedUser.name;
     $('#pass-hint').textContent = isNew
-      ? 'İlk giriş. Belirlediğiniz şifre kalıcı olarak kaydedilir.'
+      ? 'İlk giriş. Belirlediğiniz şifre kalıcı olarak kaydedilir (en az 6 karakter).'
       : 'Şifrenizi girin.';
     $('#pass-input').placeholder = isNew ? 'Yeni şifre' : 'Şifre';
     $('#pass-input2').hidden = !isNew;
@@ -177,6 +166,13 @@
     el.textContent = msg;
     el.hidden = false;
   }
+  function busy(on) {
+    var b = $('#pass-submit');
+    b.disabled = on;
+    b.style.opacity = on ? '.6' : '';
+    if (on) { b.dataset.label = b.textContent; b.textContent = 'Lütfen bekleyin…'; }
+    else if (b.dataset.label) { b.textContent = b.dataset.label; }
+  }
 
   $('#user-grid').addEventListener('click', function (e) {
     var btn = e.target.closest('[data-user]');
@@ -188,34 +184,31 @@
     e.preventDefault();
     if (!selectedUser) return;
 
-    var store = userStore();
-    var isNew = !store[selectedUser.id];
+    var isNew = isFirstLogin(selectedUser.id);
     var pass  = $('#pass-input').value;
     var pass2 = $('#pass-input2').value;
 
     if (!pass) { passError('Şifre boş olamaz.'); return; }
-
     if (isNew) {
-      if (pass.length < 3) { passError('Şifre en az 3 karakter olmalı.'); return; }
+      if (pass.length < 6) { passError('Şifre en az 6 karakter olmalı.'); return; }
       if (pass !== pass2)  { passError('Şifreler eşleşmiyor.'); return; }
-      hash(pass).then(function (h) {
-        store[selectedUser.id] = h;
-        write(K_USERS, store);
-        signIn(selectedUser.id);
-        toast('Şifreniz kaydedildi');
-      });
-    } else {
-      hash(pass).then(function (h) {
-        if (h !== store[selectedUser.id]) { passError('Şifre hatalı.'); return; }
-        signIn(selectedUser.id);
-      });
     }
-  });
 
-  function signIn(userId) {
-    write(K_SESSION, userId);
-    enterApp(userId);
-  }
+    busy(true);
+    var user = selectedUser;
+    var op = isNew
+      ? Data.signUp(user.email, pass, user.id)
+      : Data.signIn(user.email, pass, user.id);
+
+    op.then(function () {
+      busy(false);
+      enterApp(user.id);
+      if (isNew) toast('Şifreniz kaydedildi');
+    }).catch(function (err) {
+      busy(false);
+      passError(friendlyError(err));
+    });
+  });
 
   /* ═══════════════════════════════════════════
      UYGULAMA
@@ -237,6 +230,7 @@
     $('#menu-user').textContent = currentUser.name + ' olarak giriş yapıldı';
     $('#today-label').textContent = fmtLong(todayISO());
     switchView('new');
+    pull();
   }
 
   function switchView(view) {
@@ -253,14 +247,46 @@
 
   $('#tabbar').addEventListener('click', function (e) {
     var tab = e.target.closest('.tab');
-    if (tab) switchView(tab.getAttribute('data-view'));
+    if (!tab) return;
+    switchView(tab.getAttribute('data-view'));
+    pull();
   });
+
+  /* ─────────── Sunucudan tazele ─────────── */
+  var pulling = false;
+  function pull() {
+    if (pulling || !Data.hasSession()) return Promise.resolve();
+    pulling = true;
+    setSync('syncing');
+    return Data.flush()
+      .then(function () { return Data.refresh(); })
+      .then(function () { pulling = false; setSync('ok'); })
+      .catch(function (err) {
+        pulling = false;
+        setSync('offline');
+        if (err && /Oturum yok|JWT|401/i.test(err.message || '')) return;
+      });
+  }
+
+  function setSync(state) {
+    var el = $('#sync');
+    if (!el) return;
+    var pend = Data.pendingCount();
+    if (state === 'syncing') { el.textContent = 'eşitleniyor…'; el.className = 'sync'; }
+    else if (state === 'offline') {
+      el.textContent = pend ? 'çevrimdışı · ' + pend + ' bekliyor' : 'çevrimdışı';
+      el.className = 'sync is-off';
+    } else {
+      el.textContent = pend ? pend + ' kayıt bekliyor' : '';
+      el.className = pend ? 'sync is-off' : 'sync';
+    }
+  }
 
   /* ─────────── Yeni kayıt ─────────── */
   $('#record-form').addEventListener('submit', function (e) {
     e.preventDefault();
     var rec = {
-      id:           uid(),
+      id:           uuid(),
       customerName: $('#f-name').value.trim(),
       phone:        $('#f-phone').value.trim(),
       breed:        $('#f-breed').value.trim(),
@@ -273,16 +299,18 @@
       bornAt:       null,
       createdBy:    currentUser ? currentUser.id : ''
     };
-    records.push(rec);
-    if (!saveRecords()) { records.pop(); return; }
     this.reset();
     $('#today-label').textContent = fmtLong(todayISO());
-    toast('Kayıt eklendi — Bekleyenler bölümünde');
     switchView('waiting');
+
+    Data.add(rec)
+      .then(function () { toast('Kayıt eklendi — herkes görebilir'); setSync('ok'); })
+      .catch(function () { toast('Kayıt alındı — bağlantı gelince gönderilecek'); setSync('offline'); });
   });
 
   /* ─────────── Listeler ─────────── */
-  function byStatus(s) { return records.filter(function (r) { return r.status === s; }); }
+  function records() { return Data.all(); }
+  function byStatus(s) { return records().filter(function (r) { return r.status === s; }); }
 
   function waitingList() {
     return byStatus('waiting').sort(function (a, b) {
@@ -290,7 +318,7 @@
     });
   }
   function matchedList() {
-    return records.filter(function (r) { return r.status === 'matched' || r.status === 'born'; })
+    return records().filter(function (r) { return r.status === 'matched' || r.status === 'born'; })
       .sort(function (a, b) {
         if (a.status !== b.status) return a.status === 'matched' ? -1 : 1;
         return (a.matchedAt || '') < (b.matchedAt || '') ? 1 : -1;
@@ -327,7 +355,7 @@
   }
 
   function rowHTML(rec, right) {
-    return '<button class="rec" data-id="' + rec.id + '">' +
+    return '<button class="rec" data-id="' + esc(rec.id) + '">' +
              '<span class="rec-avatar" style="' + avatarStyle(rec.status) + '">' + esc(initials(rec.customerName)) + '</span>' +
              '<span class="rec-main">' +
                '<span class="rec-name">' + esc(rec.customerName) + '</span>' +
@@ -394,7 +422,10 @@
     renderMatched();
     renderBirth();
     renderBadges();
+    setSync(navigator.onLine === false ? 'offline' : 'ok');
   }
+
+  Data.onChange(function () { if (!$('#app').hidden) renderAll(); });
 
   /* ─────────── Alt paneller ─────────── */
   function openSheet(id) { $('#' + id).hidden = false; document.body.style.overflow = 'hidden'; }
@@ -411,7 +442,7 @@
   }
 
   function openDetail(id) {
-    var rec = records.filter(function (r) { return r.id === id; })[0];
+    var rec = records().filter(function (r) { return r.id === id; })[0];
     if (!rec) return;
 
     var creator = USERS.filter(function (u) { return u.id === rec.createdBy; })[0];
@@ -450,12 +481,12 @@
 
     html += '<div class="sheet-actions">';
     if (rec.status === 'waiting') {
-      html += '<button class="btn btn-match btn-block" data-act="match" data-id="' + rec.id + '">Eşleşti</button>';
+      html += '<button class="btn btn-match btn-block" data-act="match" data-id="' + esc(rec.id) + '">Eşleşti</button>';
     } else if (rec.status === 'matched') {
-      html += '<button class="btn btn-primary btn-block" data-act="born" data-id="' + rec.id + '">Doğum Yaptı</button>';
-      html += '<button class="btn btn-soft btn-block" data-act="unmatch" data-id="' + rec.id + '">Eşleşmeyi geri al</button>';
+      html += '<button class="btn btn-primary btn-block" data-act="born" data-id="' + esc(rec.id) + '">Doğum Yaptı</button>';
+      html += '<button class="btn btn-soft btn-block" data-act="unmatch" data-id="' + esc(rec.id) + '">Eşleşmeyi geri al</button>';
     }
-    html += '<button class="btn btn-danger btn-block" data-act="delete" data-id="' + rec.id + '">Kaydı sil</button>';
+    html += '<button class="btn btn-danger btn-block" data-act="delete" data-id="' + esc(rec.id) + '">Kaydı sil</button>';
     html += '</div>';
 
     $('#sheet-body').innerHTML = html;
@@ -469,54 +500,59 @@
     });
   });
 
+  function afterWrite(msg) {
+    return function () { toast(msg); setSync('ok'); };
+  }
+  function writeFailed() {
+    toast('Kaydedildi — bağlantı gelince gönderilecek');
+    setSync('offline');
+  }
+
   $('#sheet-body').addEventListener('click', function (e) {
     var btn = e.target.closest('[data-act]');
     if (!btn) return;
     var act = btn.getAttribute('data-act');
     var id  = btn.getAttribute('data-id');
-    var rec = records.filter(function (r) { return r.id === id; })[0];
+    var rec = records().filter(function (r) { return r.id === id; })[0];
     if (!rec) return;
 
     if (act === 'match') {
-      rec.status = 'matched';
-      rec.matchedAt = todayISO();              // eşleşme tarihi otomatik
-      saveRecords();
+      var matchedAt = todayISO();                    // eşleşme tarihi otomatik
       closeSheet('sheet-wrap');
-      toast('Eşleşti — tahmini doğum ' + fmtShort(dueDate(rec)));
+      Data.patch(id, { status: 'matched', matchedAt: matchedAt })
+        .then(afterWrite('Eşleşti — tahmini doğum ' + fmtShort(addDays(matchedAt, GESTATION_DAYS))))
+        .catch(writeFailed);
       switchView('matched');
 
     } else if (act === 'born') {
-      rec.status = 'born';
-      rec.bornAt = todayISO();
-      saveRecords();
       closeSheet('sheet-wrap');
-      toast('Doğum kaydedildi');
-      renderAll();
+      Data.patch(id, { status: 'born', bornAt: todayISO() })
+        .then(afterWrite('Doğum kaydedildi')).catch(writeFailed);
 
     } else if (act === 'unmatch') {
-      rec.status = 'waiting';
-      rec.matchedAt = null;
-      rec.bornAt = null;
-      saveRecords();
       closeSheet('sheet-wrap');
-      toast('Bekleyenlere geri alındı');
+      Data.patch(id, { status: 'waiting', matchedAt: null, bornAt: null })
+        .then(afterWrite('Bekleyenlere geri alındı')).catch(writeFailed);
       switchView('waiting');
 
     } else if (act === 'delete') {
-      if (!confirm(rec.customerName + ' kaydı kalıcı olarak silinsin mi?')) return;
-      records = records.filter(function (r) { return r.id !== id; });
-      saveRecords();
+      if (!confirm(rec.customerName + ' kaydı kalıcı olarak silinsin mi? Bu kayıt herkesten silinir.')) return;
       closeSheet('sheet-wrap');
-      toast('Kayıt silindi');
-      renderAll();
+      Data.remove(id).then(afterWrite('Kayıt silindi')).catch(writeFailed);
     }
   });
 
   /* ─────────── Menü ─────────── */
   $('#menu-btn').addEventListener('click', function () { openSheet('menu-wrap'); });
 
+  $('#mi-refresh').addEventListener('click', function () {
+    closeSheet('menu-wrap');
+    pull().then(function () { toast('Liste güncellendi'); });
+  });
+
   $('#mi-export').addEventListener('click', function () {
-    var payload = { app: 'AlfaPet', version: 1, exportedAt: new Date().toISOString(), records: records };
+    var recs = records();
+    var payload = { app: 'AlfaPet', version: 2, exportedAt: new Date().toISOString(), records: recs };
     var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
@@ -527,7 +563,7 @@
     document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
     closeSheet('menu-wrap');
-    toast(records.length + ' kayıt dışa aktarıldı');
+    toast(recs.length + ' kayıt dışa aktarıldı');
   });
 
   $('#mi-import').addEventListener('click', function () { $('#import-file').click(); });
@@ -543,16 +579,31 @@
 
       var incoming = Array.isArray(data) ? data : (data && data.records);
       if (!Array.isArray(incoming)) { toast('Geçersiz yedek dosyası'); return; }
-      if (!confirm(incoming.length + ' kayıt içe aktarılacak. Aynı kayıtlar güncellenir. Devam edilsin mi?')) return;
 
-      var byId = {};
-      records.forEach(function (r) { byId[r.id] = r; });
-      incoming.forEach(function (r) { if (r && r.id) byId[r.id] = r; });
-      records = Object.keys(byId).map(function (k) { return byId[k]; });
-      saveRecords();
+      var have = {};
+      records().forEach(function (r) { have[r.id] = true; });
+      var fresh = incoming.filter(function (r) { return r && r.id && !have[r.id]; });
+
+      if (!fresh.length) { toast('Yeni kayıt yok — hepsi zaten var'); return; }
+      if (!confirm(fresh.length + ' yeni kayıt ortak listeye eklenecek. Devam edilsin mi?')) return;
+
       closeSheet('menu-wrap');
-      renderAll();
-      toast('İçe aktarıldı — toplam ' + records.length + ' kayıt');
+      var chain = Promise.resolve();
+      fresh.forEach(function (r) {
+        chain = chain.then(function () {
+          return Data.add({
+            id: /^[0-9a-f-]{36}$/i.test(r.id) ? r.id : uuid(),
+            customerName: r.customerName || '', phone: r.phone || '',
+            breed: r.breed || '', color: r.color || '', partner: r.partner || '',
+            note: r.note || '', status: r.status || 'waiting',
+            arrivedAt: r.arrivedAt || todayISO(),
+            matchedAt: r.matchedAt || null, bornAt: r.bornAt || null,
+            createdBy: r.createdBy || (currentUser ? currentUser.id : '')
+          });
+        });
+      });
+      chain.then(function () { toast(fresh.length + ' kayıt aktarıldı'); })
+           .catch(function () { toast('Aktarım tamamlanamadı — bağlantıyı kontrol edin'); });
     };
     reader.readAsText(file);
     e.target.value = '';
@@ -564,8 +615,7 @@
       '<h2 class="sheet-title">Şifre değiştir</h2>' +
       '<p class="sheet-sub">' + esc(currentUser.name) + ' hesabı için</p>' +
       '<form id="pw-form" class="sheet-actions" autocomplete="off">' +
-        '<input class="input" type="password" id="pw-old" placeholder="Mevcut şifre" required>' +
-        '<input class="input" type="password" id="pw-new" placeholder="Yeni şifre" required>' +
+        '<input class="input" type="password" id="pw-new" placeholder="Yeni şifre (en az 6 karakter)" required>' +
         '<input class="input" type="password" id="pw-new2" placeholder="Yeni şifre tekrar" required>' +
         '<p class="form-error" id="pw-err" hidden></p>' +
         '<button class="btn btn-primary btn-block" type="submit">Kaydet</button>' +
@@ -575,25 +625,23 @@
     $('#pw-form').addEventListener('submit', function (ev) {
       ev.preventDefault();
       var err = $('#pw-err');
-      var oldV = $('#pw-old').value, n1 = $('#pw-new').value, n2 = $('#pw-new2').value;
-      if (n1.length < 3) { err.textContent = 'Yeni şifre en az 3 karakter olmalı.'; err.hidden = false; return; }
+      var n1 = $('#pw-new').value, n2 = $('#pw-new2').value;
+      if (n1.length < 6) { err.textContent = 'Yeni şifre en az 6 karakter olmalı.'; err.hidden = false; return; }
       if (n1 !== n2)     { err.textContent = 'Yeni şifreler eşleşmiyor.'; err.hidden = false; return; }
-      hash(oldV).then(function (h) {
-        var store = userStore();
-        if (h !== store[currentUser.id]) { err.textContent = 'Mevcut şifre hatalı.'; err.hidden = false; return; }
-        return hash(n1).then(function (nh) {
-          store[currentUser.id] = nh;
-          write(K_USERS, store);
-          closeSheet('sheet-wrap');
-          toast('Şifre güncellendi');
-        });
+      Data.changePassword(n1).then(function () {
+        closeSheet('sheet-wrap');
+        toast('Şifre güncellendi');
+      }).catch(function (e2) {
+        err.textContent = friendlyError(e2); err.hidden = false;
       });
     });
   });
 
   $('#mi-logout').addEventListener('click', function () {
+    if (Data.pendingCount() &&
+        !confirm('Gönderilmemiş ' + Data.pendingCount() + ' kayıt var. Çıkarsanız silinecek. Yine de çıkılsın mı?')) return;
     if (!confirm('Çıkış yapılsın mı? Tekrar girerken şifre sorulacak.')) return;
-    localStorage.removeItem(K_SESSION);
+    Data.signOut();
     closeSheet('menu-wrap');
     $('#app').hidden = true;
     $('#login').hidden = false;
@@ -602,21 +650,31 @@
 
   /* ─────────── Başlangıç ─────────── */
   (function boot() {
-    var session = read(K_SESSION, null);
-    var known = session && USERS.some(function (u) { return u.id === session; });
-    if (known && userStore()[session]) {
-      enterApp(session);                 // şifre bir kez girildi — tekrar sorulmaz
+    if (!Data.configured()) {
+      $('#login').hidden = false;
+      $('#step-user').innerHTML =
+        '<p class="login-hint">Veritabanı ayarlanmamış. <code>config.js</code> dosyasına ' +
+        'Supabase <strong>Project URL</strong> ve <strong>anon key</strong> değerlerini yazın. ' +
+        'Kurulum adımları için <code>README.md</code>.</p>';
+      return;
+    }
+
+    if (Data.hasSession()) {
+      var s = Data.session();
+      var u = USERS.filter(function (x) { return x.id === s.userKey || x.email === s.email; })[0];
+      enterApp(u ? u.id : USERS[0].id);      // şifre bir kez girildi — tekrar sorulmaz
     } else {
-      localStorage.removeItem(K_SESSION);
       $('#login').hidden = false;
       showUserStep();
     }
   })();
 
-  // Gün değişince "kalan gün" sayıları tazelensin
+  // Uygulamaya dönünce listeyi ve kalan günleri tazele
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && !$('#app').hidden) renderAll();
+    if (!document.hidden && !$('#app').hidden) pull();
   });
+  window.addEventListener('online',  function () { setSync('syncing'); pull(); });
+  window.addEventListener('offline', function () { setSync('offline'); });
 
   /* ─────────── Çevrimdışı kullanım ─────────── */
   if ('serviceWorker' in navigator) {

@@ -62,7 +62,7 @@
   <header class="topbar">
     <div class="topbar-row">
       <div>
-        <p class="topbar-eyebrow" id="greeting">Merhaba</p>
+        <p class="topbar-eyebrow"><span id="greeting">Merhaba</span> <span class="sync" id="sync"></span></p>
         <h1 class="topbar-title" id="view-title">Yeni Kayıt</h1>
       </div>
       <button class="icon-btn" id="menu-btn" aria-label="Menü">
@@ -187,12 +187,13 @@
       <h2 class="sheet-title">Menü</h2>
       <p class="sheet-sub" id="menu-user"></p>
       <div class="menu-list">
+        <button class="menu-item" id="mi-refresh"><span>Listeyi yenile</span><span class="chev">›</span></button>
         <button class="menu-item" id="mi-export"><span>Yedek al <em>(JSON indir)</em></span><span class="chev">›</span></button>
         <button class="menu-item" id="mi-import"><span>Yedekten yükle</span><span class="chev">›</span></button>
         <button class="menu-item" id="mi-passwd"><span>Şifremi değiştir</span><span class="chev">›</span></button>
         <button class="menu-item danger" id="mi-logout"><span>Çıkış yap</span><span class="chev">›</span></button>
       </div>
-      <p class="menu-foot">Kayıtlar bu cihazda saklanır. Cihaz değiştirirken yedek alın.</p>
+      <p class="menu-foot">Kayıtlar ortak veritabanında tutulur — Mert, Fırat ve Ata aynı listeyi görür.</p>
     </div>
   </div>
 </div>
@@ -200,6 +201,8 @@
 <input type="file" id="import-file" accept="application/json,.json" hidden>
 <div class="toast" id="toast" hidden></div>
 
+<script src="./config.js"></script>
+<script src="./data.js"></script>
 <script src="./app.js"></script>
 </body>
 </html>

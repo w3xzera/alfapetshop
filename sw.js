@@ -1,12 +1,14 @@
 /* AlfaPet — çevrimdışı önbellek (service worker)
    Uygulama dosyalarını saklar; kayıtlar localStorage'da tutulur, buraya dokunulmaz. */
 
-var CACHE = 'alfapet-v1';
+var CACHE = 'alfapet-v2';
 
 var ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './config.js',
+  './data.js',
   './app.js',
   './manifest.webmanifest',
   './icons/icon-192.png',

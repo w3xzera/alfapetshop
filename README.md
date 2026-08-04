@@ -7,6 +7,8 @@ GitHub Pages'te yayınlanır, iPhone'da Safari'den **Ana Ekrana Ekle** ile uygul
 
 ## Özellikler
 
+- **Ortak liste** — Mert, Fırat ve Ata aynı kayıtları görür; biri girdiğinde
+  diğerlerinin telefonunda da çıkar.
 - **Kullanıcı girişi** — Mert, Fırat, Ata. Her biri ilk girişte kendi şifresini belirler,
   şifre bir daha sorulmaz (çıkış yapılmadıkça).
 - **Yeni kayıt** — müşteri ad soyad, telefon, kedi cinsi, rengi, eşleşeceği kedi, not.
@@ -56,19 +58,43 @@ Android'de Chrome → menü → **Uygulamayı yükle** ile aynısı yapılır.
 
 ---
 
+## Veritabanı kurulumu (bir kez, zorunlu)
+
+Kayıtlar ortak bir Supabase veritabanında tutulur — üç telefon aynı listeyi görür.
+
+1. **supabase.com** → ücretsiz hesap aç → **New project**
+   (Region: *Central EU (Frankfurt)*; veritabanı şifresini bir yere not et.)
+2. Sol menü **SQL Editor** → **New query** → bu depodaki **`setup.sql`** dosyasının
+   tamamını yapıştır → **Run**. Tabloları ve güvenlik kurallarını oluşturur.
+3. **Authentication → Sign In / Providers → Email** → **Confirm email**'i **kapat**.
+   (Kullanıcılar `mert@alfapet.app` gibi sahte adreslerle girdiği için onay maili gelmez.)
+4. **Project Settings → API** → şu ikisini kopyala:
+   - **Project URL** → `https://xxxxx.supabase.co`
+   - **anon public** anahtarı → `eyJhbGciOi...`
+5. Bu değerleri **`config.js`** dosyasına yaz, commit'leyip push et.
+
+Hepsi bu. Uygulamayı açan ilk kişi şifresini belirler, hesabı otomatik oluşur.
+
+**Güvenlik:** Veriye yalnızca `mert@alfapet.app`, `firat@alfapet.app`,
+`ata@alfapet.app` erişebilir — kural veritabanında (RLS) tanımlı. Adresi bulan
+biri kayıt olsa bile tek satır göremez. `anon` anahtarının herkese görünür olması
+normaldir; koruma o anahtarda değil, RLS kurallarındadır.
+
+---
+
 ## Bilinmesi gerekenler
 
-- **Veriler cihazda saklanır** (tarayıcı `localStorage`). Ortak bir sunucu yok:
-  Mert'in telefonundaki kayıtlar Fırat'ın telefonunda görünmez.
-  Aynı listeyi paylaşmak istersen menüden **Yedek al** → dosyayı gönder →
-  diğer telefonda **Yedekten yükle**.
-- Safari'de uygulama uzun süre (yaklaşık 7 hafta) hiç açılmazsa iOS verileri
-  temizleyebilir. Ana ekrana eklenmiş uygulamalarda bu risk çok düşüktür,
-  yine de ara ara yedek almak iyi olur.
-- Şifreler cihazda SHA-256 özeti olarak tutulur, düz metin saklanmaz.
-  Bu bir dükkân içi kullanım koruması olarak tasarlandı, banka seviyesi güvenlik değil.
-- Şifre unutulursa: Ayarlar → Safari → Gelişmiş → Web Sitesi Verileri'nden ilgili
-  site verisini silmek gerekir. **Bu işlem kayıtları da siler — önce yedek al.**
+- **Çevrimdışı çalışır.** İnternet yokken liste son hâliyle açılır, girdiğiniz kayıt
+  kuyruğa alınır; bağlantı gelince otomatik gönderilir. Üst köşede
+  "çevrimdışı · 2 bekliyor" gibi bir uyarı görürsünüz.
+- **Gönderilmemiş kayıt varken çıkış yapmayın** — uygulama uyarır, onaylarsanız o
+  kayıtlar silinir.
+- Liste; uygulamayı her açtığınızda, sekme değiştirdiğinizde ve menüdeki
+  **Listeyi yenile** ile tazelenir. Anlık (canlı) güncelleme yoktur.
+- Şifre unutulursa Supabase panelinden **Authentication → Users** → ilgili kullanıcı
+  → şifre sıfırlanabilir. Kayıtlar etkilenmez.
+- Ücretsiz Supabase projesi **1 hafta hiç kullanılmazsa duraklatılır**; panelden tek
+  tıkla geri açılır, veri kaybolmaz. Günlük kullanımda bu olmaz.
 
 ---
 
@@ -77,7 +103,10 @@ Android'de Chrome → menü → **Uygulamayı yükle** ile aynısı yapılır.
 ```
 index.html              arayüz iskeleti
 styles.css              tema, mobil düzen, koyu mod
+config.js               Supabase URL + anon anahtarı  ← burayı doldur
+data.js                 veritabanı katmanı, çevrimdışı kuyruk
 app.js                  giriş, kayıt, listeler, 65 günlük hesap
+setup.sql               veritabanı tabloları + güvenlik kuralları
 manifest.webmanifest    ana ekrana ekleme bilgileri
 sw.js                   çevrimdışı önbellek
 icons/                  uygulama simgeleri
