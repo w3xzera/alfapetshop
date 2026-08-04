@@ -8,6 +8,6 @@
    Veriyi koruyan şey veritabanındaki RLS kuralları (setup.sql).
    ═══════════════════════════════════════════════ */
 window.ALFAPET_CONFIG = {
-  url:     'BURAYA_PROJECT_URL',   // örn. https://abcdefgh.supabase.co
-  anonKey: 'BURAYA_ANON_KEY'       // örn. eyJhbGciOi...
+  url:     'https://fagvzjcmjbjbwvfaqclw.supabase.co',
+  anonKey: 'sb_publishable_QzsSvqoSgMhu7Bra-bIlMA_99AIWO99'
 };
