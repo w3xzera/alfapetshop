@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<title>AlfaPet</title>
+<meta name="description" content="AlfaPet — kedi eşleştirme kayıt uygulaması">
+
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#f5efe6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17140f" media="(prefers-color-scheme: dark)">
+
+<!-- iOS / Safari ana ekrana ekle -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="AlfaPet">
+<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+<link rel="icon" href="./icons/icon-192.png" sizes="192x192">
+
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+
+<!-- ══════════ GİRİŞ EKRANI ══════════ -->
+<section id="login" class="login" hidden>
+  <div class="login-inner">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="56" height="56">
+          <circle cx="20" cy="18" r="7"/><circle cx="34" cy="13" r="7.5"/>
+          <circle cx="48" cy="19" r="6.5"/><circle cx="54" cy="33" r="5.5"/>
+          <path d="M34 26c9 0 16 7.5 16 15.5C50 50 43 54 34 54s-16-4-16-12.5C18 33.5 25 26 34 26z"/>
+        </svg>
+      </div>
+      <h1 class="brand-name">AlfaPet</h1>
+      <p class="brand-sub">Kedi eşleştirme kayıt sistemi</p>
+    </div>
+
+    <!-- Adım 1: kullanıcı seç -->
+    <div id="step-user" class="login-step">
+      <p class="login-label">Kullanıcı seçin</p>
+      <div class="user-grid" id="user-grid"></div>
+    </div>
+
+    <!-- Adım 2: şifre -->
+    <form id="step-pass" class="login-step" hidden autocomplete="off">
+      <button type="button" class="link-back" id="back-to-users">‹ Kullanıcı değiştir</button>
+      <p class="login-label" id="pass-title">Şifre</p>
+      <p class="login-hint" id="pass-hint"></p>
+      <input type="password" id="pass-input" class="input" placeholder="Şifre" autocomplete="off" required>
+      <input type="password" id="pass-input2" class="input" placeholder="Şifre tekrar" autocomplete="off" hidden>
+      <p class="form-error" id="pass-error" hidden></p>
+      <button type="submit" class="btn btn-primary btn-block" id="pass-submit">Giriş yap</button>
+    </form>
+  </div>
+</section>
+
+<!-- ══════════ UYGULAMA ══════════ -->
+<div id="app" class="app" hidden>
+
+  <header class="topbar">
+    <div class="topbar-row">
+      <div>
+        <p class="topbar-eyebrow" id="greeting">Merhaba</p>
+        <h1 class="topbar-title" id="view-title">Yeni Kayıt</h1>
+      </div>
+      <button class="icon-btn" id="menu-btn" aria-label="Menü">
+        <svg viewBox="0 0 24 24" width="22" height="22">
+          <circle cx="12" cy="5" r="1.6" fill="currentColor"/>
+          <circle cx="12" cy="12" r="1.6" fill="currentColor"/>
+          <circle cx="12" cy="19" r="1.6" fill="currentColor"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="main">
+
+    <!-- ── Yeni kayıt ── -->
+    <section class="view" id="view-new">
+      <form id="record-form" class="card form" autocomplete="off">
+        <div class="field">
+          <label for="f-name">Müşteri ad soyad</label>
+          <input id="f-name" class="input" type="text" placeholder="Örn. Ayşe Yılmaz" required>
+        </div>
+        <div class="field">
+          <label for="f-phone">Telefon numarası</label>
+          <input id="f-phone" class="input" type="tel" inputmode="tel" placeholder="05XX XXX XX XX" required>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="f-breed">Kedi cinsi</label>
+            <input id="f-breed" class="input" type="text" placeholder="British Shorthair" list="breeds" required>
+            <datalist id="breeds">
+              <option>British Shorthair</option><option>Scottish Fold</option>
+              <option>Scottish Straight</option><option>British Longhair</option>
+              <option>Ragdoll</option><option>Maine Coon</option>
+              <option>Sphynx</option><option>Van Kedisi</option>
+              <option>Ankara Kedisi</option><option>Persian</option>
+              <option>Bengal</option><option>Sibirya</option><option>Tekir</option>
+            </datalist>
+          </div>
+          <div class="field">
+            <label for="f-color">Rengi</label>
+            <input id="f-color" class="input" type="text" placeholder="Gri" list="colors" required>
+            <datalist id="colors">
+              <option>Gri</option><option>Beyaz</option><option>Siyah</option>
+              <option>Sarı</option><option>Krem</option><option>Golden</option>
+              <option>Silver</option><option>Lilac</option><option>Chocolate</option>
+              <option>Calico</option><option>Bicolor</option><option>Tekir</option>
+            </datalist>
+          </div>
+        </div>
+        <div class="field">
+          <label for="f-partner">Hangi kedi ile eşleşecek</label>
+          <input id="f-partner" class="input" type="text" placeholder="Erkek kedi adı / bilgisi" required>
+        </div>
+        <div class="field">
+          <label for="f-note">Not <span class="opt">(isteğe bağlı)</span></label>
+          <textarea id="f-note" class="input" rows="2" placeholder="Ek bilgi…"></textarea>
+        </div>
+
+        <div class="stamp">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/>
+          </svg>
+          <span>Geliş tarihi: <strong id="today-label"></strong></span>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block">Kayıt Et</button>
+      </form>
+    </section>
+
+    <!-- ── Bekleyen ── -->
+    <section class="view" id="view-waiting" hidden>
+      <div class="list" id="list-waiting"></div>
+    </section>
+
+    <!-- ── Eşleşen ── -->
+    <section class="view" id="view-matched" hidden>
+      <div class="list" id="list-matched"></div>
+    </section>
+
+    <!-- ── Doğumu yakın ── -->
+    <section class="view" id="view-birth" hidden>
+      <div class="list" id="list-birth"></div>
+    </section>
+
+  </main>
+
+  <nav class="tabbar" id="tabbar">
+    <button class="tab is-active" data-view="new">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      <span>Yeni</span>
+    </button>
+    <button class="tab" data-view="waiting">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+      <span>Bekleyen</span><i class="badge" data-badge="waiting"></i>
+    </button>
+    <button class="tab" data-view="matched">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5S3.5 15 3.5 9.2A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.6c0 5.8-8.5 11.3-8.5 11.3z"/></svg>
+      <span>Eşleşen</span><i class="badge" data-badge="matched"></i>
+    </button>
+    <button class="tab" data-view="birth">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3s4.5 4.2 4.5 7.5a4.5 4.5 0 0 1-9 0C7.5 7.2 12 3 12 3z"/><path d="M5 20.5c2-1.6 4-1.6 6-.2 2 1.4 4 1.4 6-.2"/></svg>
+      <span>Doğum</span><i class="badge" data-badge="birth"></i>
+    </button>
+  </nav>
+</div>
+
+<!-- ══════════ DETAY PANELİ ══════════ -->
+<div class="sheet-wrap" id="sheet-wrap" hidden>
+  <div class="sheet-backdrop" data-close></div>
+  <div class="sheet" role="dialog" aria-modal="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-body" id="sheet-body"></div>
+  </div>
+</div>
+
+<!-- ══════════ MENÜ ══════════ -->
+<div class="sheet-wrap" id="menu-wrap" hidden>
+  <div class="sheet-backdrop" data-close></div>
+  <div class="sheet" role="dialog" aria-modal="true">
+    <div class="sheet-grab"></div>
+    <div class="sheet-body">
+      <h2 class="sheet-title">Menü</h2>
+      <p class="sheet-sub" id="menu-user"></p>
+      <div class="menu-list">
+        <button class="menu-item" id="mi-export"><span>Yedek al <em>(JSON indir)</em></span><span class="chev">›</span></button>
+        <button class="menu-item" id="mi-import"><span>Yedekten yükle</span><span class="chev">›</span></button>
+        <button class="menu-item" id="mi-passwd"><span>Şifremi değiştir</span><span class="chev">›</span></button>
+        <button class="menu-item danger" id="mi-logout"><span>Çıkış yap</span><span class="chev">›</span></button>
+      </div>
+      <p class="menu-foot">Kayıtlar bu cihazda saklanır. Cihaz değiştirirken yedek alın.</p>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="import-file" accept="application/json,.json" hidden>
+<div class="toast" id="toast" hidden></div>
+
+<script src="./app.js"></script>
+</body>
+</html>
